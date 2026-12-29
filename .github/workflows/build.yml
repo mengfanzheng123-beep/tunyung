@@ -1,0 +1,75 @@
+name: Build Tunyung IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Environment
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Core unit tests (macOS)
+        continue-on-error: true
+        run: |
+          swiftc -swift-version 5 -target arm64-apple-macos14 App/Core/*.swift Tests/main.swift -o coretests
+          ./coretests
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build for iphoneos (no signing)
+        run: |
+          set +e
+          xcodebuild -project Tunyung.xcodeproj -scheme Tunyung \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1
+          rc=$?
+          echo "==== ERRORS ===="
+          grep -E "error:" build.log | sort -u | head -200
+          tail -5 build.log
+          exit $rc
+
+      - name: Package IPA
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          echo "App: $APP"
+          ls "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry Tunyung-unsigned.ipa Payload && ls -l Tunyung-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tunyung-unsigned
+          path: out/Tunyung-unsigned.ipa
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" out/Tunyung-unsigned.ipa \
+            --repo "${{ github.repository }}" \
+            --title "Tunyung $TAG" \
+            --notes "Unsigned IPA built on $(xcodebuild -version | head -1). Sign it yourself (全能签)."
