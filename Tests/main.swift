@@ -157,5 +157,15 @@ check(MarkdownBlocks.parse("```\nunclosed") == [.code("", "unclosed")], "markdow
 check(GatewayError.http(401, "").errorDescription?.contains("401") == true, "401 chinese")
 check(Gateway.extractMessage("{\"error\":{\"message\":\"Invalid key\"}}") == "Invalid key", "extract error")
 
+// --- Zip
+let pyZip = Data(base64Encoded: "UEsDBBQAAAAIAKVmnV0yLHT6FgAAACwBAAALAAAAYS9oZWxsby50eHR7snfB06V7FUJK8ypL89IVnoxycXMBUEsDBBQAAAAIAKVmnV2DFtyMAwAAAAEAAAAFAAAAYi50eHSrAABQSwECFAMUAAAACAClZp1dMix0+hYAAAAsAQAACwAAAAAAAAAAAAAAgAEAAAAAYS9oZWxsby50eHRQSwECFAMUAAAACAClZp1dgxbcjAMAAAABAAAABQAAAAAAAAAAAAAAgAE/AAAAYi50eHRQSwUGAAAAAAIAAgBsAAAAZQAAAAAA")!
+let pe = Zip.read(pyZip) ?? []
+check(pe.count == 2 && pe[0].path == "a/hello.txt" && String(data: pe[0].data, encoding: .utf8) == String(repeating: "你好 Tunyung ", count: 20), "zip read python deflate")
+check(pe.count == 2 && String(data: pe[1].data, encoding: .utf8) == "x", "zip read small")
+let big = Data(String(repeating: "abc 中文 ", count: 500).utf8)
+let rt = Zip.read(Zip.create([Zip.Entry(path: "x/y.txt", data: big), Zip.Entry(path: "e.txt", data: Data())])) ?? []
+check(rt.count == 2 && rt[0].data == big && rt[1].data.isEmpty, "zip roundtrip")
+check(Zip.crc32(Data("123456789".utf8)) == 0xCBF43926, "crc32")
+
 print("PASSED \(passed)  FAILED \(failed)")
 if failed > 0 { exit(1) }
